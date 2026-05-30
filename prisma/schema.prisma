@@ -1,0 +1,739 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  OWNER
+  MANAGER
+  TENANT
+}
+
+enum RoomType {
+  SINGLE
+  DOUBLE
+  TRIPLE
+  DORMITORY
+  STUDIO
+}
+
+enum RoomStatus {
+  AVAILABLE
+  OCCUPIED
+  UNDER_MAINTENANCE
+  RESERVED
+}
+
+enum BedStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+}
+
+enum TenantStatus {
+  ACTIVE
+  CHECKED_OUT
+  NOTICE_PERIOD
+  BLACKLISTED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  PARTIALLY_PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  CARD
+  NET_BANKING
+  BANK_TRANSFER
+  CHEQUE
+  RAZORPAY
+  STRIPE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum ComplaintPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum MaintenanceStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ExpenseCategory {
+  ELECTRICITY
+  WATER
+  INTERNET
+  REPAIRS
+  CLEANING
+  SECURITY
+  SALARIES
+  GROCERIES
+  MISCELLANEOUS
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  ALL_MEALS
+}
+
+enum VisitorStatus {
+  IN
+  OUT
+}
+
+enum NoticeAudience {
+  ALL
+  FLOOR
+  ROOM_TYPE
+  SPECIFIC
+}
+
+enum LeaseStatus {
+  DRAFT
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  PAYMENT
+  INVOICE_GENERATED
+}
+
+// ─── CORE AUTH MODELS ─────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  phone         String?
+  role          UserRole  @default(TENANT)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts        Account[]
+  sessions        Session[]
+  ownedProperties Property[]          @relation("PropertyOwner")
+  managedProperties PropertyManager[]
+  tenantProfile   Tenant?
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── PROPERTY ─────────────────────────────────────────────────────────────────
+
+model Property {
+  id          String   @id @default(cuid())
+  name        String
+  description String?  @db.Text
+  address     String
+  city        String
+  state       String
+  pincode     String
+  country     String   @default("India")
+  phone       String?
+  email       String?
+  logoUrl     String?
+  gstNumber   String?
+  totalFloors Int      @default(1)
+  isActive    Boolean  @default(true)
+  brandColor  String?  @default("#6366f1")
+  publicSlug  String?  @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  ownerId  String
+  owner    User               @relation("PropertyOwner", fields: [ownerId], references: [id])
+  managers PropertyManager[]
+  rooms    Room[]
+  tenants  Tenant[]
+  notices  Notice[]
+  expenses Expense[]
+  visitors Visitor[]
+  auditLogs AuditLog[]
+  webhooks  Webhook[]
+}
+
+model PropertyManager {
+  id         String   @id @default(cuid())
+  propertyId String
+  userId     String
+  canEditRooms      Boolean @default(true)
+  canManageTenants  Boolean @default(true)
+  canViewFinance    Boolean @default(false)
+  canManagePayments Boolean @default(false)
+  createdAt  DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, userId])
+}
+
+// ─── ROOMS & BEDS ─────────────────────────────────────────────────────────────
+
+model Room {
+  id            String     @id @default(cuid())
+  propertyId    String
+  roomNumber    String
+  floor         Int        @default(1)
+  type          RoomType   @default(SINGLE)
+  status        RoomStatus @default(AVAILABLE)
+  capacity      Int        @default(1)
+  baseRent      Float
+  description   String?    @db.Text
+  sizeInSqFt    Float?
+  isAC          Boolean    @default(false)
+  hasGeyser     Boolean    @default(false)
+  hasWifi       Boolean    @default(true)
+  hasTV         Boolean    @default(false)
+  hasAttachedBath Boolean  @default(false)
+  hasBalcony    Boolean    @default(false)
+  extraCharges  Float      @default(0)
+  depositAmount Float      @default(0)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  property   Property      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  beds       Bed[]
+  tenants    Tenant[]
+  photos     RoomPhoto[]
+  amenities  RoomAmenity[]
+  inventory  InventoryItem[]
+  meterReadings MeterReading[]
+  transfers  RoomTransfer[] @relation("TransferFromRoom")
+  transfersTo RoomTransfer[] @relation("TransferToRoom")
+  maintenanceTasks MaintenanceTask[]
+
+  @@unique([propertyId, roomNumber])
+}
+
+model Bed {
+  id        String    @id @default(cuid())
+  roomId    String
+  bedNumber String
+  status    BedStatus @default(AVAILABLE)
+  createdAt DateTime  @default(now())
+
+  room    Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenant  Tenant? @relation(fields: [tenantId], references: [id])
+  tenantId String? @unique
+
+  @@unique([roomId, bedNumber])
+}
+
+model RoomPhoto {
+  id        String   @id @default(cuid())
+  roomId    String
+  url       String
+  caption   String?
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+}
+
+model RoomAmenity {
+  id          String  @id @default(cuid())
+  roomId      String
+  name        String
+  extraCharge Float   @default(0)
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+}
+
+// ─── TENANTS ──────────────────────────────────────────────────────────────────
+
+model Tenant {
+  id              String       @id @default(cuid())
+  userId          String       @unique
+  propertyId      String
+  roomId          String
+  bedId           String?
+  status          TenantStatus @default(ACTIVE)
+  checkInDate     DateTime
+  checkOutDate    DateTime?
+  noticePeriodEnd DateTime?
+  rentAmount      Float
+  depositPaid     Float        @default(0)
+  depositRefunded Float        @default(0)
+  emergencyName   String?
+  emergencyPhone  String?
+  emergencyRelation String?
+  occupation      String?
+  company         String?
+  permanentAddress String?     @db.Text
+  isBlacklisted   Boolean      @default(false)
+  blacklistReason String?      @db.Text
+  ownerRating     Int?
+  ownerNotes      String?      @db.Text
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property   Property      @relation(fields: [propertyId], references: [id])
+  room       Room          @relation(fields: [roomId], references: [id])
+  bed        Bed?
+  documents  TenantDocument[]
+  invoices   Invoice[]
+  complaints Complaint[]
+  mealPlans  MealPlan[]
+  roomTransfers RoomTransfer[]
+  leases     Lease[]
+  noticeRecipients NoticeRecipient[]
+}
+
+model TenantDocument {
+  id         String   @id @default(cuid())
+  tenantId   String
+  name       String
+  type       String
+  url        String
+  uploadedAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model RoomTransfer {
+  id           String   @id @default(cuid())
+  tenantId     String
+  fromRoomId   String
+  toRoomId     String
+  transferDate DateTime
+  reason       String?
+  createdAt    DateTime @default(now())
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  fromRoom Room   @relation("TransferFromRoom", fields: [fromRoomId], references: [id])
+  toRoom   Room   @relation("TransferToRoom", fields: [toRoomId], references: [id])
+}
+
+// ─── INVOICES & PAYMENTS ──────────────────────────────────────────────────────
+
+model Invoice {
+  id              String        @id @default(cuid())
+  invoiceNumber   String        @unique
+  tenantId        String
+  propertyId      String?
+  billingMonth    DateTime
+  dueDate         DateTime
+  status          InvoiceStatus @default(DRAFT)
+  baseRent        Float
+  electricityCharge Float       @default(0)
+  waterCharge     Float         @default(0)
+  foodCharge      Float         @default(0)
+  maintenanceCharge Float       @default(0)
+  otherCharges    Float         @default(0)
+  discount        Float         @default(0)
+  lateFee         Float         @default(0)
+  gstPercent      Float         @default(0)
+  gstAmount       Float         @default(0)
+  totalAmount     Float
+  paidAmount      Float         @default(0)
+  balanceDue      Float
+  notes           String?       @db.Text
+  pdfUrl          String?
+  emailSentAt     DateTime?
+  whatsappSentAt  DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  payments Payment[]
+  lineItems InvoiceLineItem[]
+}
+
+model InvoiceLineItem {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  description String
+  quantity    Float   @default(1)
+  unitPrice   Float
+  total       Float
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  invoiceId       String
+  amount          Float
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  transactionId   String?
+  gatewayOrderId  String?
+  gatewayPaymentId String?
+  gatewaySignature String?
+  receiptUrl      String?
+  notes           String?
+  paidAt          DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+}
+
+// ─── EXPENSES ─────────────────────────────────────────────────────────────────
+
+model Expense {
+  id          String          @id @default(cuid())
+  propertyId  String
+  category    ExpenseCategory
+  title       String
+  amount      Float
+  date        DateTime
+  vendor      String?
+  receiptUrl  String?
+  notes       String?         @db.Text
+  createdAt   DateTime        @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+}
+
+// ─── METER READINGS ───────────────────────────────────────────────────────────
+
+model MeterReading {
+  id           String   @id @default(cuid())
+  roomId       String
+  month        DateTime
+  electricityPrev Float  @default(0)
+  electricityCurr Float  @default(0)
+  electricityUnits Float @default(0)
+  electricityRate  Float @default(0)
+  electricityCharge Float @default(0)
+  waterPrev    Float    @default(0)
+  waterCurr    Float    @default(0)
+  waterUnits   Float    @default(0)
+  waterRate    Float    @default(0)
+  waterCharge  Float    @default(0)
+  readingDate  DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, month])
+}
+
+// ─── FOOD / MEAL PLANS ────────────────────────────────────────────────────────
+
+model MealPlan {
+  id         String   @id @default(cuid())
+  tenantId   String
+  month      DateTime
+  mealType   MealType
+  monthlyFee Float
+  daysOpted  Int      @default(30)
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, month])
+}
+
+// ─── COMPLAINTS & TICKETS ─────────────────────────────────────────────────────
+
+model Complaint {
+  id          String            @id @default(cuid())
+  tenantId    String
+  title       String
+  description String            @db.Text
+  category    String
+  priority    ComplaintPriority @default(MEDIUM)
+  status      ComplaintStatus   @default(OPEN)
+  assignedTo  String?
+  resolvedAt  DateTime?
+  resolutionNote String?        @db.Text
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  tenant  Tenant              @relation(fields: [tenantId], references: [id])
+  updates ComplaintUpdate[]
+}
+
+model ComplaintUpdate {
+  id          String   @id @default(cuid())
+  complaintId String
+  message     String   @db.Text
+  updatedBy   String
+  createdAt   DateTime @default(now())
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+}
+
+// ─── NOTICES ──────────────────────────────────────────────────────────────────
+
+model Notice {
+  id          String         @id @default(cuid())
+  propertyId  String
+  title       String
+  content     String         @db.Text
+  audience    NoticeAudience @default(ALL)
+  targetFloor Int?
+  targetRoomType RoomType?
+  isPinned    Boolean        @default(false)
+  publishedAt DateTime       @default(now())
+  expiresAt   DateTime?
+  createdAt   DateTime       @default(now())
+
+  property   Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  recipients NoticeRecipient[]
+}
+
+model NoticeRecipient {
+  id       String  @id @default(cuid())
+  noticeId String
+  tenantId String
+  readAt   DateTime?
+
+  notice Notice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([noticeId, tenantId])
+}
+
+// ─── MAINTENANCE ──────────────────────────────────────────────────────────────
+
+model MaintenanceTask {
+  id          String            @id @default(cuid())
+  roomId      String?
+  propertyId  String?
+  title       String
+  description String?           @db.Text
+  status      MaintenanceStatus @default(SCHEDULED)
+  scheduledAt DateTime
+  completedAt DateTime?
+  vendorId    String?
+  cost        Float             @default(0)
+  isRecurring Boolean           @default(false)
+  recurrenceDays Int?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  room   Room?   @relation(fields: [roomId], references: [id])
+  vendor Vendor? @relation(fields: [vendorId], references: [id])
+}
+
+model Vendor {
+  id        String   @id @default(cuid())
+  propertyId String
+  name      String
+  specialty String
+  phone     String
+  email     String?
+  address   String?
+  rating    Float?
+  createdAt DateTime @default(now())
+
+  maintenanceTasks MaintenanceTask[]
+}
+
+// ─── INVENTORY ────────────────────────────────────────────────────────────────
+
+model InventoryItem {
+  id          String   @id @default(cuid())
+  roomId      String
+  name        String
+  quantity    Int      @default(1)
+  condition   String   @default("Good")
+  purchaseDate DateTime?
+  purchasePrice Float?
+  isDamaged   Boolean  @default(false)
+  damageNote  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+}
+
+// ─── HOUSEKEEPING ─────────────────────────────────────────────────────────────
+
+model HousekeepingSchedule {
+  id          String   @id @default(cuid())
+  propertyId  String
+  area        String
+  assignedTo  String?
+  scheduledAt DateTime
+  completedAt DateTime?
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+// ─── VISITORS ─────────────────────────────────────────────────────────────────
+
+model Visitor {
+  id           String        @id @default(cuid())
+  propertyId   String
+  hostTenantId String?
+  visitorName  String
+  visitorPhone String?
+  purpose      String?
+  status       VisitorStatus @default(IN)
+  entryTime    DateTime      @default(now())
+  exitTime     DateTime?
+  idProofType  String?
+  idProofNumber String?
+  createdAt    DateTime      @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+}
+
+// ─── LEASE AGREEMENTS ─────────────────────────────────────────────────────────
+
+model Lease {
+  id          String      @id @default(cuid())
+  tenantId    String
+  startDate   DateTime
+  endDate     DateTime?
+  status      LeaseStatus @default(DRAFT)
+  terms       String?     @db.Text
+  pdfUrl      String?
+  signedByTenant Boolean  @default(false)
+  signedByOwner  Boolean  @default(false)
+  signedAt    DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+}
+
+// ─── NOTIFICATIONS ────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String   @db.Text
+  type      String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ─── AUDIT LOGS ───────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  userId     String?
+  propertyId String?
+  action     AuditAction
+  entity     String
+  entityId   String?
+  oldData    Json?
+  newData    Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime    @default(now())
+
+  user     User?     @relation(fields: [userId], references: [id])
+  property Property? @relation(fields: [propertyId], references: [id])
+}
+
+// ─── WEBHOOKS ─────────────────────────────────────────────────────────────────
+
+model Webhook {
+  id         String   @id @default(cuid())
+  propertyId String
+  url        String
+  events     String[]
+  secret     String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+}
+
+// ─── INQUIRIES (Public Booking) ───────────────────────────────────────────────
+
+model Inquiry {
+  id          String   @id @default(cuid())
+  propertyId  String
+  name        String
+  email       String
+  phone       String
+  message     String?  @db.Text
+  preferredRoomType RoomType?
+  budget      Float?
+  moveInDate  DateTime?
+  isContacted Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
