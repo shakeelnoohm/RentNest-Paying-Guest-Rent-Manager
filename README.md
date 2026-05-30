@@ -441,19 +441,3 @@ Set all environment variables on the host platform before deploying.
 This project is licensed under the **MIT License**.
 
 ---
-
-## 🙏 Acknowledgements
-
-- [Next.js](https://nextjs.org) — React framework
-- [Prisma](https://prisma.io) — TypeScript ORM
-- [NextAuth.js](https://next-auth.js.org) — Authentication
-- [shadcn/ui](https://ui.shadcn.com) — UI component system
-- [Radix UI](https://radix-ui.com) — Accessible UI primitives
-- [Tailwind CSS](https://tailwindcss.com) — Utility-first styling
-- [Recharts](https://recharts.org) — Charts & data visualization
-- [Neon](https://neon.tech) — Serverless PostgreSQL
-- [Razorpay](https://razorpay.com) — Payment gateway
-
----
-
-<p align="center">Built with ❤️ for PG owners across India</p>
